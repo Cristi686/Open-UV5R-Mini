@@ -20,17 +20,19 @@ jobs:
 
       - name: Download pi32v2-llvm
         run: |
-          VER="${LLVM_TAG#pi32v2-}"
-          URL="https://github.com{LLVM_TAG}/pi32v2-llvm-${VER}-linux-x64.tar.xz"
-          curl -sSL -o llvm.tar.xz "$URL"
+          HOST="github.com"
+          REPO="jvitkauskas/pi32v2-llvm"
+          VER="23.1.6-2"
+          curl -sSL -o llvm.tar.xz "https://${HOST}/${REPO}/releases/download/${LLVM_TAG}/pi32v2-llvm-${VER}-linux-x64.tar.xz"
           echo "$LLVM_SHA256  llvm.tar.xz" | sha256sum -c -
           mkdir -p ~/llvm && tar xJf llvm.tar.xz -C ~/llvm --strip-components=1
 
       - name: Download JieLi FM & BT libraries
         run: |
-          SDK_URL="https://github.com"
+          HOST="github.com"
+          SDK="Jieli-Tech/fw-AC63_BT_SDK.git"
           git init -q ~/jieli && cd ~/jieli
-          git remote add origin "$SDK_URL"
+          git remote add origin "https://${HOST}/${SDK}"
           git sparse-checkout set cpu/br23/liba
           git fetch -q --depth 1 origin $JIELI_SDK_COMMIT && git checkout -q FETCH_HEAD
           cd $GITHUB_WORKSPACE && sh tools/sdk/fm_libs.sh ~/jieli
