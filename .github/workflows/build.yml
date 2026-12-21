@@ -18,6 +18,149 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Patch 20 Roger Beep tones into radio.c and app.c
+        run: |
+          python3 - << 'EOF'
+          # 1. Patch src/radio/radio.c
+          with open("src/radio/radio.c", "r") as f:
+              rc = f.read()
+
+          old_roger = """static const uint16_t ROGER_HZ[2] = { 1000, 850 };
+
+          bool RADIO_Roger(bool tail_after)
+          {
+          \tif (s_state != RADIO_TX || s_cw_tx.active)
+          \t\treturn false;
+          \ttx_tone_begin(false, ROGER_HZ[0], 0, BK4819_ToneWord(ROGER_HZ[0]), 0, true, true);
+          \ts_roger = 1;
+          \ts_roger_ms = RADIO_ROGER_NOTE_MS;
+          \ts_roger_tail = tail_after;
+          \treturn true;
+          }
+
+          bool RADIO_RogerBusy(void) { return s_roger != 0; }
+
+          static void roger_tick(void)
+          {
+          \tif (!s_roger || (s_roger_ms = s_roger_ms > 10u ? (uint16_t)(s_roger_ms - 10u) : 0) != 0)
+          \t\treturn;
+          \tif (s_roger < 2u) {
+          \t\ts_roger++;
+          \t\ts_roger_ms = RADIO_ROGER_NOTE_MS;
+          \t\tBK4819_TxTonePair(BK4819_ToneWord(ROGER_HZ[1]), 0);
+          \t\tif (!s_txbk && gRadioToneHook)
+          \t\t\t(void)gRadioToneHook(ROGER_HZ[1], 0, TX_LOCAL_MS);
+          \t\treturn;
+          \t}
+          \tRADIO_TxToneOff();                   /* s_roger = 0 */
+          \tif (s_roger_tail)
+          \t\tRADIO_TxTail();
+          }"""
+
+          new_roger = """typedef struct { uint16_t hz, ms; } RogerStep_t;
+          typedef struct { const RogerStep_t *steps; uint8_t count; } RogerDef_t;
+          static const RogerStep_t s_r01[] = {{1000,80},{850,80}};
+          static const RogerStep_t s_r02[] = {{1318,65},{1760,85}};
+          static const RogerStep_t s_r03[] = {{1200,10},{1800,10},{1200,10},{1800,10},{1800,10},{1200,10},{1800,10},{1200,10},{1200,10},{1800,10},{1200,10},{1800,10},{1800,10},{1200,10},{1800,10},{1200,10}};
+          static const RogerStep_t s_r04[] = {{2525,250}};
+          static const RogerStep_t s_r05[] = {{1800,40},{0,30},{1800,40},{2400,60}};
+          static const RogerStep_t s_r06[] = {{800,180},{0,60},{800,60},{0,60},{800,180}};
+          static const RogerStep_t s_r07[] = {{900,45},{1300,45},{1800,45},{2400,45}};
+          static const RogerStep_t s_r08[] = {{2400,45},{1700,45},{1100,45},{650,45}};
+          static const RogerStep_t s_r09[] = {{700,30},{1100,30},{1600,30},{2200,30},{2800,30}};
+          static const RogerStep_t s_r10[] = {{1400,45},{0,25},{2100,70}};
+          static const RogerStep_t s_r11[] = {{1000,70},{1250,70},{1500,90}};
+          static const RogerStep_t s_r12[] = {{1200,10},{2400,10},{1200,10},{2400,10},{2400,10},{1200,10},{2400,10},{1200,10},{1200,10},{2400,10},{1200,10},{2400,10},{2400,10},{1200,10}};
+          static const RogerStep_t s_r13[] = {{1800,35},{2600,35},{1400,40},{2900,55}};
+          static const RogerStep_t s_r14[] = {{900,35},{1800,35},{2500,35},{1800,35},{900,35}};
+          static const RogerStep_t s_r15[] = {{2600,30},{0,15},{1900,30},{0,15},{1200,40}};
+          static const RogerStep_t s_r16[] = {{1900,20},{2450,20},{1900,20},{2450,20},{1900,20},{2450,20},{1900,20},{2450,20}};
+          static const RogerStep_t s_r17[] = {{800,35},{1400,35},{0,25},{2100,35},{2900,50}};
+          static const RogerStep_t s_r18[] = {{950,45},{1150,45},{1350,45},{1600,45},{1900,45}};
+          static const RogerStep_t s_r19[] = {{880,65},{1175,85}};
+          static const RogerStep_t s_r20[] = {{1500,35},{0,20},{1500,35},{0,20},{2000,75}};
+          #define RDEF(a) { a, (uint8_t)(sizeof(a) / sizeof((a)[0])) }
+          static const RogerDef_t ROGER_DEFS[] = {
+          \tRDEF(s_r01), RDEF(s_r02), RDEF(s_r03), RDEF(s_r04), RDEF(s_r05),
+          \tRDEF(s_r06), RDEF(s_r07), RDEF(s_r08), RDEF(s_r09), RDEF(s_r10),
+          \tRDEF(s_r11), RDEF(s_r12), RDEF(s_r13), RDEF(s_r14), RDEF(s_r15),
+          \tRDEF(s_r16), RDEF(s_r17), RDEF(s_r18), RDEF(s_r19), RDEF(s_r20)
+          };
+          #define ROGER_DEF_COUNT ((uint8_t)(sizeof(ROGER_DEFS) / sizeof(ROGER_DEFS[0])))
+          uint8_t gRadioRogerType = 1;
+          static uint8_t s_roger_idx;
+          uint16_t RADIO_RogerTotalMs(void) {
+          \tuint8_t idx = gRadioRogerType > 0 && gRadioRogerType <= ROGER_DEF_COUNT ? (uint8_t)(gRadioRogerType - 1u) : 0u;
+          \tuint16_t total = 0;
+          \tfor (uint8_t i = 0; i < ROGER_DEFS[idx].count; i++) total = (uint16_t)(total + ROGER_DEFS[idx].steps[i].ms);
+          \treturn total;
+          }
+          static void roger_apply_step(uint16_t hz, bool first) {
+          \tuint16_t w = hz ? BK4819_ToneWord(hz) : 0u;
+          \tif (first) tx_tone_begin(false, hz, 0, w, 0, true, true);
+          \telse { BK4819_TxTonePair(w, 0); if (!s_txbk && gRadioToneHook) (void)gRadioToneHook(hz, 0, TX_LOCAL_MS); }
+          }
+          bool RADIO_Roger(bool tail_after) {
+          \tif (s_state != RADIO_TX || s_cw_tx.active) return false;
+          \ts_roger_idx = gRadioRogerType > 0 && gRadioRogerType <= ROGER_DEF_COUNT ? (uint8_t)(gRadioRogerType - 1u) : 0u;
+          \tconst RogerDef_t *d = &ROGER_DEFS[s_roger_idx];
+          \troger_apply_step(d->steps[0].hz, true);
+          \ts_roger = 1; s_roger_ms = d->steps[0].ms; s_roger_tail = tail_after;
+          \treturn true;
+          }
+          bool RADIO_RogerBusy(void) { return s_roger != 0; }
+          static void roger_tick(void) {
+          \tif (!s_roger || (s_roger_ms = s_roger_ms > 10u ? (uint16_t)(s_roger_ms - 10u) : 0) != 0) return;
+          \tconst RogerDef_t *d = &ROGER_DEFS[s_roger_idx];
+          \tif (s_roger < d->count) { roger_apply_step(d->steps[s_roger].hz, false); s_roger_ms = d->steps[s_roger].ms; s_roger++; return; }
+          \tRADIO_TxToneOff();
+          \tif (s_roger_tail) RADIO_TxTail();
+          }"""
+
+          assert old_roger in rc, "old_roger not found in radio.c"
+          with open("src/radio/radio.c", "w") as f:
+              f.write(rc.replace(old_roger, new_roger, 1))
+
+          # 2. Patch src/app/app.c
+          with open("src/app/app.c", "r") as f:
+              ac = f.read()
+
+          old_tx = """static void tx_release(void)
+          {
+          \tbool roger = gStock.raw[SET_ROGER] && RADIO_Roger(gStock.raw[SET_STE] != 0);
+
+          \tif (!roger && gStock.raw[SET_STE])
+          \t\tRADIO_TxTail();
+          \ts_tail_ms = (uint16_t)(RADIO_TX_TAIL_MS + (roger ? 2u * RADIO_ROGER_NOTE_MS : 0u));
+          }"""
+
+          new_tx = """extern uint8_t gRadioRogerType;
+          uint16_t RADIO_RogerTotalMs(void);
+          static void tx_release(void)
+          {
+          \tgRadioRogerType = gStock.raw[SET_ROGER];
+          \tbool roger = gStock.raw[SET_ROGER] && RADIO_Roger(gStock.raw[SET_STE] != 0);
+
+          \tif (!roger && gStock.raw[SET_STE])
+          \t\tRADIO_TxTail();
+          \ts_tail_ms = (uint16_t)(RADIO_TX_TAIL_MS + (roger ? RADIO_RogerTotalMs() : 0u));
+          }"""
+
+          old_onoff = 'static const char *const L_ONOFF[] = { "OFF", "ON" };'
+          new_onoff = old_onoff + '\nstatic const char *const L_ROGER[] = { "OFF", "STOCK", "MOTO TALK", "MDC1200", "QUINDAR", "NEXTEL", "MORSE K", "SCI-FI", "CYBER DROP", "HYPER WARP", "STAR TREK", "CB 3-TONE", "FLEETSYNC", "R2-D2", "DUAL SWEEP", "LASER", "CYBER TRILL", "ALIEN", "CB 5-NOTE", "YAESU", "DMR GRANT" };'
+
+          old_item = 'CHOICES("ROGER",      RAW(SET_ROGER),     2, L_ONOFF),'
+          new_item = 'CHOICES("ROGER",      RAW(SET_ROGER),    21, L_ROGER),'
+
+          assert old_tx in ac, "old_tx not found in app.c"
+          assert old_onoff in ac, "old_onoff not found in app.c"
+          assert old_item in ac, "old_item not found in app.c"
+          ac = ac.replace(old_tx, new_tx, 1).replace(old_onoff, new_onoff, 1).replace(old_item, new_item, 1)
+          with open("src/app/app.c", "w") as f:
+              f.write(ac)
+          print("Successfully patched radio.c and app.c!")
+          EOF
+
       - name: Download pi32v2-llvm
         run: |
           HOST="github.com"
