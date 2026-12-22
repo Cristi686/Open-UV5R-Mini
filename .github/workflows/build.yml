@@ -21,7 +21,6 @@ jobs:
       - name: Patch 20 Roger Beep tones into radio.c and app.c
         run: |
           python3 - << 'EOF'
-          # 1. Patch src/radio/radio.c
           with open("src/radio/radio.c", "r") as f:
               rc = f.read()
 
@@ -121,7 +120,6 @@ jobs:
           with open("src/radio/radio.c", "w") as f:
               f.write(rc.replace(old_roger, new_roger, 1))
 
-          # 2. Patch src/app/app.c
           with open("src/app/app.c", "r") as f:
               ac = f.read()
 
@@ -158,9 +156,8 @@ jobs:
           ac = ac.replace(old_tx, new_tx, 1).replace(old_onoff, new_onoff, 1).replace(old_item, new_item, 1)
           with open("src/app/app.c", "w") as f:
               f.write(ac)
-          print("Successfully patched radio.c and app.c!")
           EOF
-      - name: Patch RX Squelch Tail Elimination into bk4819, radio.c and app.c
+      - name: Patch RX STE and Auto App TX STE
         run: |
           python3 - << 'EOF'
           def patch_file(path_str, replacements):
@@ -239,6 +236,18 @@ jobs:
                   "\t\t}\n"
                   "\t\tif (!s_ste_cut)\n"
                   "\t\t\ttail_cut(sq);"
+              ),
+              (
+                  "\t} else\n\t{\n\t\tpitch_off();\n\t\tRADIO_TxToneOff();\n\t}\n\tBK4819_SetPa(0, 0);",
+                  "\t} else\n\t{\n\t\tpitch_off();\n\t\tRADIO_TxToneOff();\n"
+                  "\t\tif (gStock.raw[SET_STE]) {\n"
+                  "\t\t\tRADIO_TxTail();\n"
+                  "\t\t\tfor (unsigned i = 0; i < 250u; i++) {\n"
+                  "\t\t\t\tSYSTEM_WatchdogClear();\n"
+                  "\t\t\t\tSYSTEM_DelayUs(1000);\n"
+                  "\t\t\t}\n"
+                  "\t\t}\n"
+                  "\t}\n\tBK4819_SetPa(0, 0);"
               )
           ])
 
@@ -249,7 +258,6 @@ jobs:
                   "\tif (it->var == &gStock.raw[SET_STE])\n\t\tRADIO_Apply();"
               )
           ])
-          print("Successfully patched RX STE (55Hz CTC1 + 180deg phase + latch)!")
           EOF
 
       - name: Download pi32v2-llvm
