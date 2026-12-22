@@ -160,6 +160,72 @@ jobs:
               f.write(ac)
           print("Successfully patched radio.c and app.c!")
           EOF
+      - name: Patch RX Squelch Tail Elimination into bk4819 and radio.c
+        run: |
+          python3 - << 'EOF'
+          def patch_file(path_str, replacements):
+              with open(path_str, "r", encoding="utf-8") as f:
+                  text = f.read()
+              for old, new in replacements:
+                  assert old in text, f"Target block not found in {path_str}:\n{old}"
+                  text = text.replace(old, new, 1)
+              with open(path_str, "w", encoding="utf-8") as f:
+                  f.write(text)
+
+          patch_file("src/driver/bk4819.h", [
+              (
+                  "bool     BK4819_SquelchOpen(void);   /* REG_0C bit 1: the chip's squelch is open */\n\n#endif",
+                  "bool     BK4819_SquelchOpen(void);   /* REG_0C bit 1: the chip's squelch is open */\n"
+                  "void     BK4819_RxTailArm(bool has_rx_tone, uint8_t level);\n"
+                  "bool     BK4819_TailHeard(bool has_rx_tone);\n\n#endif"
+              )
+          ])
+
+          patch_file("src/driver/bk4819.c", [
+              (
+                  "\tdefault:                return true;\n\t}\n}",
+                  "\tdefault:                return true;\n\t}\n}\n\n"
+                  "void BK4819_RxTailArm(bool has_rx_tone, uint8_t level)\n{\n"
+                  "\tif (!has_rx_tone) {\n"
+                  "\t\tBK4819_WriteRegister(BK4819_REG_51, (uint16_t)((level | 0x9000u) & 0x907Fu));\n"
+                  "\t\tBK4819_WriteRegister(BK4819_REG_07, 0x21CD);\n"
+                  "\t}\n"
+                  "}\n\n"
+                  "bool BK4819_TailHeard(bool has_rx_tone)\n{\n"
+                  "\tuint16_t r = BK4819_ReadRegister(BK4819_REG_0C);\n"
+                  "\tif (has_rx_tone)\n"
+                  "\t\treturn (r & 0x0800u) != 0;\n"
+                  "\treturn (r & 0x1000u) != 0;\n"
+                  "}"
+              )
+          ])
+
+          patch_file("src/radio/radio.c", [
+              (
+                  '#include "store/calib.h"',
+                  '#include "store/calib.h"\n#include "store/settings.h"'
+              ),
+              (
+                  "\tcss_set(gVfo.rx_tone);\n\ts_tone_count = s_tone_miss = 0;",
+                  "\tcss_set(gVfo.rx_tone);\n"
+                  "\tif (gStock.raw[SET_STE])\n"
+                  "\t\tBK4819_RxTailArm(gVfo.rx_tone != 0, CALIB_CtcssLevel());\n"
+                  "\ts_tone_count = s_tone_miss = 0;"
+              ),
+              (
+                  "\t} else {\n\t\ttail_cut(sq);",
+                  "\t} else {\n"
+                  "\t\tif (gStock.raw[SET_STE] && !s_cut && BK4819_TailHeard(gVfo.rx_tone != 0)) {\n"
+                  "\t\t\ts_cut = true;\n"
+                  "\t\t\ts_gone = 255u;\n"
+                  "\t\t\tif (!s_beep_ms)\n"
+                  "\t\t\t\taudio(false);\n"
+                  "\t\t}\n"
+                  "\t\ttail_cut(sq);"
+              )
+          ])
+          print("Successfully patched RX STE into bk4819 and radio.c!")
+          EOF
 
       - name: Download pi32v2-llvm
         run: |
