@@ -160,7 +160,6 @@ jobs:
               f.write(ac)
           print("Successfully patched radio.c and app.c!")
           EOF
-
       - name: Patch RX Squelch Tail Elimination into bk4819, radio.c and app.c
         run: |
           python3 - << 'EOF'
@@ -188,17 +187,19 @@ jobs:
                   "\tdefault:                return true;\n\t}\n}\n\n"
                   "void BK4819_RxTailArm(bool has_rx_tone, uint8_t level)\n{\n"
                   "\tuint16_t r52 = BK4819_ReadRegister(BK4819_REG_52) & 0x1FFFu;\n"
-                  "\tBK4819_WriteRegister(BK4819_REG_52, (uint16_t)(r52 | 0x8000u));\n"
-                  "\tif (!has_rx_tone) {\n"
+                  "\tif (has_rx_tone) {\n"
+                  "\t\tBK4819_WriteRegister(BK4819_REG_52, (uint16_t)(r52 | (2u << 13)));\n"
+                  "\t} else {\n"
+                  "\t\tBK4819_WriteRegister(BK4819_REG_52, r52);\n"
                   "\t\tBK4819_WriteRegister(BK4819_REG_51, (uint16_t)((level | 0x9000u) & 0x907Fu));\n"
-                  "\t\tBK4819_WriteRegister(BK4819_REG_07, 0x21CD);\n"
+                  "\t\tBK4819_WriteRegister(BK4819_REG_07, 1137);\n"
                   "\t}\n"
                   "}\n\n"
                   "bool BK4819_TailHeard(bool has_rx_tone)\n{\n"
                   "\tuint16_t r = BK4819_ReadRegister(BK4819_REG_0C);\n"
                   "\tif (has_rx_tone)\n"
                   "\t\treturn (r & 0x0800u) != 0;\n"
-                  "\treturn (r & 0x1800u) != 0;\n"
+                  "\treturn (r & 0x0400u) != 0;\n"
                   "}"
               )
           ])
@@ -209,6 +210,10 @@ jobs:
                   '#include "store/calib.h"\n#include "store/settings.h"'
               ),
               (
+                  "static bool     s_cut;",
+                  "static bool     s_cut;\nstatic bool     s_ste_cut;"
+              ),
+              (
                   "\tcss_set(gVfo.rx_tone);\n\ts_tone_count = s_tone_miss = 0;",
                   "\tcss_set(gVfo.rx_tone);\n"
                   "\tif (gStock.raw[SET_STE])\n"
@@ -216,15 +221,24 @@ jobs:
                   "\ts_tone_count = s_tone_miss = 0;"
               ),
               (
+                  "\ts_open_count = s_close_count = 0;\n\ts_cut = false;",
+                  "\ts_open_count = s_close_count = 0;\n\ts_cut = false;\n\ts_ste_cut = false;"
+              ),
+              (
+                  "\t\t\ts_cut = false;\n\t\t\ts_gone = 0;",
+                  "\t\t\ts_cut = false;\n\t\t\ts_ste_cut = false;\n\t\t\ts_gone = 0;"
+              ),
+              (
                   "\t} else {\n\t\ttail_cut(sq);",
                   "\t} else {\n"
-                  "\t\tif (gStock.raw[SET_STE] && !s_cut && BK4819_TailHeard(gVfo.rx_tone != 0)) {\n"
+                  "\t\tif (gStock.raw[SET_STE] && !s_ste_cut && BK4819_TailHeard(gVfo.rx_tone != 0)) {\n"
+                  "\t\t\ts_ste_cut = true;\n"
                   "\t\t\ts_cut = true;\n"
-                  "\t\t\ts_gone = 255u;\n"
                   "\t\t\tif (!s_beep_ms)\n"
                   "\t\t\t\taudio(false);\n"
                   "\t\t}\n"
-                  "\t\ttail_cut(sq);"
+                  "\t\tif (!s_ste_cut)\n"
+                  "\t\t\ttail_cut(sq);"
               )
           ])
 
@@ -235,7 +249,7 @@ jobs:
                   "\tif (it->var == &gStock.raw[SET_STE])\n\t\tRADIO_Apply();"
               )
           ])
-          print("Successfully patched RX STE with REG_52 enabled!")
+          print("Successfully patched RX STE (55Hz CTC1 + 180deg phase + latch)!")
           EOF
 
       - name: Download pi32v2-llvm
