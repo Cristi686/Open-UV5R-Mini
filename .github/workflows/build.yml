@@ -157,9 +157,12 @@ jobs:
           with open("src/app/app.c", "w") as f:
               f.write(ac)
           EOF
+
       - name: Patch RX STE and Auto App TX STE
         run: |
           python3 - << 'EOF'
+          import re
+
           def patch_file(path_str, replacements):
               with open(path_str, "r", encoding="utf-8") as f:
                   text = f.read()
@@ -236,20 +239,28 @@ jobs:
                   "\t\t}\n"
                   "\t\tif (!s_ste_cut)\n"
                   "\t\t\ttail_cut(sq);"
-              ),
-              (
-                  "\t} else\n\t{\n\t\tpitch_off();\n\t\tRADIO_TxToneOff();\n\t}\n\tBK4819_SetPa(0, 0);",
-                  "\t} else\n\t{\n\t\tpitch_off();\n\t\tRADIO_TxToneOff();\n"
-                  "\t\tif (gStock.raw[SET_STE]) {\n"
-                  "\t\t\tRADIO_TxTail();\n"
-                  "\t\t\tfor (unsigned i = 0; i < 250u; i++) {\n"
-                  "\t\t\t\tSYSTEM_WatchdogClear();\n"
-                  "\t\t\t\tSYSTEM_DelayUs(1000);\n"
-                  "\t\t\t}\n"
-                  "\t\t}\n"
-                  "\t}\n\tBK4819_SetPa(0, 0);"
               )
           ])
+
+          with open("src/radio/radio.c", "r", encoding="utf-8") as f:
+              rc = f.read()
+
+          rc_new, n = re.subn(
+              r"(void RADIO_EndTx\(void\)\s*\{.*?pitch_off\(\);\s*RADIO_TxToneOff\(\);\s*\})",
+              r"\1\n\tif (!s_cw_tx.active && gStock.raw[SET_STE]) {\n"
+              r"\t\tRADIO_TxTail();\n"
+              r"\t\tfor (unsigned i = 0; i < 300u; i++) {\n"
+              r"\t\t\tSYSTEM_WatchdogClear();\n"
+              r"\t\t\tSYSTEM_DelayUs(1000);\n"
+              r"\t\t}\n"
+              r"\t}",
+              rc,
+              count=1,
+              flags=re.DOTALL
+          )
+          assert n == 1, "RADIO_EndTx block not matched"
+          with open("src/radio/radio.c", "w", encoding="utf-8") as f:
+              f.write(rc_new)
 
           patch_file("src/app/app.c", [
               (
@@ -258,6 +269,7 @@ jobs:
                   "\tif (it->var == &gStock.raw[SET_STE])\n\t\tRADIO_Apply();"
               )
           ])
+          print("All patches applied cleanly!")
           EOF
 
       - name: Download pi32v2-llvm
@@ -290,3 +302,4 @@ jobs:
           path: |
             build/fw/firmware.bin
             build/fw/firmware-nrfb.bin
+
