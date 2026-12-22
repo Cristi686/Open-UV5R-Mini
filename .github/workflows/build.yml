@@ -157,8 +157,7 @@ jobs:
           with open("src/app/app.c", "w") as f:
               f.write(ac)
           EOF
-
-      - name: Patch RX STE and Auto App TX STE
+      - name: Patch RX STE, Fix RADIO_TxPitch and App TX STE
         run: |
           python3 - << 'EOF'
           import re
@@ -245,20 +244,49 @@ jobs:
           with open("src/radio/radio.c", "r", encoding="utf-8") as f:
               rc = f.read()
 
-          rc_new, n = re.subn(
-              r"(void RADIO_EndTx\(void\)\s*\{.*?pitch_off\(\);\s*RADIO_TxToneOff\(\);\s*\})",
-              r"\1\n\tif (!s_cw_tx.active && gStock.raw[SET_STE]) {\n"
-              r"\t\tRADIO_TxTail();\n"
-              r"\t\tfor (unsigned i = 0; i < 300u; i++) {\n"
-              r"\t\t\tSYSTEM_WatchdogClear();\n"
-              r"\t\t\tSYSTEM_DelayUs(1000);\n"
-              r"\t\t}\n"
-              r"\t}",
+          rc_new, n1 = re.subn(
+              r"bool RADIO_TxPitch\(uint16_t hz1, uint16_t hz2\)\s*\{.*?\n\}",
+              """bool RADIO_TxPitch(uint16_t hz1, uint16_t hz2)
+          {
+          \tif (s_state != RADIO_TX || s_cw_tx.active)
+          \t\treturn false;
+          \tuint16_t w1 = hz1 ? BK4819_ToneWord(hz1) : 0u;
+          \tuint16_t w2 = hz2 ? BK4819_ToneWord(hz2) : 0u;
+          \tif (!s_txtone)
+          \t\ttx_tone_begin(w2 != 0u, hz1, hz2, w1, w2, true, true);
+          \telse {
+          \t\tBK4819_TxTonePair(w1, w2);
+          \t\tif (!s_txbk && gRadioToneHook)
+          \t\t\t(void)gRadioToneHook(hz1, hz2, TX_LOCAL_MS);
+          \t}
+          \treturn true;
+          }""",
               rc,
               count=1,
               flags=re.DOTALL
           )
-          assert n == 1, "RADIO_EndTx block not matched"
+          assert n1 == 1, "RADIO_TxPitch not matched"
+
+          rc_new, n2 = re.subn(
+              r"(void RADIO_EndTx\(void\)\s*\{.*?pitch_off\(\);\s*RADIO_TxToneOff\(\);\s*\})",
+              r"\1\n\tif (!s_cw_tx.active && gStock.raw[SET_STE]) {\n"
+              r"\t\tRADIO_TxTail();\n"
+              r"\t\tfor (unsigned i = 0; i < 350u; i++) {\n"
+              r"\t\t\tSYSTEM_WatchdogClear();\n"
+              r"\t\t\tSYSTEM_DelayUs(1000);\n"
+              r"\t\t}\n"
+              r"\t\tBK4819_CssOff();\n"
+              r"\t\tfor (unsigned i = 0; i < 50u; i++) {\n"
+              r"\t\t\tSYSTEM_WatchdogClear();\n"
+              r"\t\t\tSYSTEM_DelayUs(1000);\n"
+              r"\t\t}\n"
+              r"\t}",
+              rc_new,
+              count=1,
+              flags=re.DOTALL
+          )
+          assert n2 == 1, "RADIO_EndTx not matched"
+
           with open("src/radio/radio.c", "w", encoding="utf-8") as f:
               f.write(rc_new)
 
@@ -269,7 +297,7 @@ jobs:
                   "\tif (it->var == &gStock.raw[SET_STE])\n\t\tRADIO_Apply();"
               )
           ])
-          print("All patches applied cleanly!")
+          print("All firmware patches applied cleanly!")
           EOF
 
       - name: Download pi32v2-llvm
@@ -302,4 +330,3 @@ jobs:
           path: |
             build/fw/firmware.bin
             build/fw/firmware-nrfb.bin
-
