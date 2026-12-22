@@ -160,7 +160,8 @@ jobs:
               f.write(ac)
           print("Successfully patched radio.c and app.c!")
           EOF
-      - name: Patch RX Squelch Tail Elimination into bk4819 and radio.c
+
+      - name: Patch RX Squelch Tail Elimination into bk4819, radio.c and app.c
         run: |
           python3 - << 'EOF'
           def patch_file(path_str, replacements):
@@ -186,6 +187,8 @@ jobs:
                   "\tdefault:                return true;\n\t}\n}",
                   "\tdefault:                return true;\n\t}\n}\n\n"
                   "void BK4819_RxTailArm(bool has_rx_tone, uint8_t level)\n{\n"
+                  "\tuint16_t r52 = BK4819_ReadRegister(BK4819_REG_52) & 0x1FFFu;\n"
+                  "\tBK4819_WriteRegister(BK4819_REG_52, (uint16_t)(r52 | 0x8000u));\n"
                   "\tif (!has_rx_tone) {\n"
                   "\t\tBK4819_WriteRegister(BK4819_REG_51, (uint16_t)((level | 0x9000u) & 0x907Fu));\n"
                   "\t\tBK4819_WriteRegister(BK4819_REG_07, 0x21CD);\n"
@@ -195,7 +198,7 @@ jobs:
                   "\tuint16_t r = BK4819_ReadRegister(BK4819_REG_0C);\n"
                   "\tif (has_rx_tone)\n"
                   "\t\treturn (r & 0x0800u) != 0;\n"
-                  "\treturn (r & 0x1000u) != 0;\n"
+                  "\treturn (r & 0x1800u) != 0;\n"
                   "}"
               )
           ])
@@ -224,7 +227,15 @@ jobs:
                   "\t\ttail_cut(sq);"
               )
           ])
-          print("Successfully patched RX STE into bk4819 and radio.c!")
+
+          patch_file("src/app/app.c", [
+              (
+                  "\tif (it->var == &gStock.raw[0x3A])\n\t\tVOX_Reset();",
+                  "\tif (it->var == &gStock.raw[0x3A])\n\t\tVOX_Reset();\n"
+                  "\tif (it->var == &gStock.raw[SET_STE])\n\t\tRADIO_Apply();"
+              )
+          ])
+          print("Successfully patched RX STE with REG_52 enabled!")
           EOF
 
       - name: Download pi32v2-llvm
